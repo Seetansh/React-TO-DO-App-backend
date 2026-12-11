@@ -10,7 +10,7 @@ title: varchar
 completed: boolean
 """
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 from uuid import uuid4
 from fastapi.middleware.cors import CORSMiddleware
@@ -60,27 +60,47 @@ class UpdateTask(BaseModel):
 def read_root():
     return {"hello"}
 
-@app.get("/tasks")
+@app.get("/tasks", status_code=200)
 def read_tasks():
-    # db operations to fetch tasks from db
-    return {"hello"}
+    query = "SELECT * FROM tasks;"
+    with get_db() as conn:
+        rows = conn.execute(query).fetchall()
+        
+    return [{"id": row["id"], "title": row["title"], "completed": bool(row["completed"])} 
+            for row in rows]
 
-@app.get("/tasks/{task_id}")
-def read_task(task_id):
-    # db operations to fetch tasks from db
-    return {"hello"}
+@app.get("/tasks/{task_id}", status_code=200)
+def read_task(task_id: int):
+    query = f"SELECT * FROM tasks WHERE id={task_id}"
+    with get_db() as conn:
+        row = conn.execute(query).fetchone()
+    return {"id": row["id"], "title": row["title"], "completed": bool(row["completed"])}
 
-@app.post("/tasks/{task_id}")
-def create_task(task_id):
-    # db operations to fetch tasks from db
-    return {"hello"}
+@app.post("/tasks", status_code=201)
+def create_task(task: CreateTask):
+    if not task.title.strip():
+        raise HTTPException(status_code=400, detail="Title cannot be empty")
+    
+    query = "INSERT INTO tasks (title, completed) VALUES (?,?);"
+    with get_db() as conn:
+        cursor = conn.execute(query, (task.title.strip(), task.completed),)
+    new_id = cursor.lastrowid
+    return {"id": new_id, "title": task.title.strip(), "completed": task.completed}
 
 @app.put("/tasks/{task_id}")
-def update_task(task_id):
-    # db operations to fetch tasks from db
-    return {"hello"}
+def update_task(task_id:int, task: UpdateTask):
+    query = "UPDATE tasks SET completed=? WHERE id=?"
+    with get_db() as conn:
+        cursor = conn.execute(query, (task.completed, task_id,))
+        if cursor.rowcount == 0:
+            raise HTTPException(status_code=404, detail = "Task not found")
+    return {"id": task_id, "completed": task.completed}
 
 @app.delete("/tasks/{task_id}")
-def delete_task(task_id):
-    # db operations to fetch tasks from db
-    return {"hello"}
+def delete_task(task_id:int):
+    query = f"DELETE FROM tasks WHERE id=?"
+    with get_db() as conn:
+        cursor = conn.execute(query, (task_id,))
+        if cursor.rowcount == 0:
+            raise HTTPException(status_code=404, detail="Task not found")
+    return {"message":"task deleted"}
